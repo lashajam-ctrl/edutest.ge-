@@ -1,0 +1,244 @@
+{
+  "generatedAt": "2026-10-26T05:52:57.064Z",
+  "snapshotSha256": "3b7d70e0043cdc8edf059cecdd5329ce6c93521fec8601338c8664ccdc1d903e",
+  "baselineActive": 23617,
+  "afterActive": 23627,
+  "added": 10,
+  "authoredFamilies": 10,
+  "optionRationalesChecked": 40,
+  "computationalEvidenceChecks": 3,
+  "assistantJudgementOnly": 7,
+  "exactDuplicateAdditions": 0,
+  "canonicalDuplicateAdditions": 0,
+  "lexicalReviewThreshold": 0.45,
+  "unresolvedSimilarityCandidates": [],
+  "buckets": [
+    {
+      "grade": 10,
+      "semester": 2,
+      "beforeRows": 67,
+      "afterRows": 77,
+      "beforeGroups": 31,
+      "afterGroups": 41,
+      "added": 10,
+      "freshTenQuestionPapers": 4,
+      "freshTwentyQuestionPapers": 2
+    }
+  ],
+  "simulatedPapers": 21,
+  "workloads": [
+    {
+      "label": "10|2|ten",
+      "distinct": 41,
+      "papers": [
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 1,
+          "reused": 9
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 0,
+          "reused": 10
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 0,
+          "reused": 10
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 0,
+          "reused": 10
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 0,
+          "reused": 10
+        }
+      ]
+    },
+    {
+      "label": "10|2|twenty",
+      "distinct": 41,
+      "papers": [
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 20,
+          "reused": 0
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 20,
+          "reused": 0
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 1,
+          "reused": 19
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 0,
+          "reused": 20
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 0,
+          "reused": 20
+        }
+      ]
+    },
+    {
+      "label": "10|2|mixed",
+      "distinct": 41,
+      "papers": [
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 20,
+          "reused": 0
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 1,
+          "reused": 19
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 0,
+          "reused": 10
+        },
+        {
+          "requested": 20,
+          "delivered": 20,
+          "fresh": 0,
+          "reused": 20
+        },
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 0,
+          "reused": 10
+        }
+      ]
+    }
+  ],
+  "catalog": [
+    {
+      "label": "v28-g10-s2-35b7d59c6e",
+      "distinct": 41,
+      "papers": [
+        {
+          "requested": 10,
+          "delivered": 10,
+          "fresh": 10,
+          "reused": 0
+        }
+      ]
+    }
+  ],
+  "failures": [],
+  "sources": [
+    {
+      "title": "OpenStax Biology 2e — scientific concepts; task scenarios and data are original and hypothetical",
+      "url": "https://openstax.org/books/biology-2e/pages/19-1-population-evolution",
+      "accessed": "2026-10-26"
+    },
+    {
+      "title": "OpenStax Biology 2e — scientific concepts; task scenarios and data are original and hypothetical",
+      "url": "https://openstax.org/books/biology-2e/pages/46-2-energy-flow-through-ecosystems",
+      "accessed": "2026-10-26"
+    },
+    {
+      "title": "OpenStax Biology 2e — scientific concepts; task scenarios and data are original and hypothetical",
+      "url": "https://openstax.org/books/biology-2e/pages/45-1-population-demography",
+      "accessed": "2026-10-26"
+    },
+    {
+      "title": "OpenStax Biology 2e — scientific concepts; task scenarios and data are original and hypothetical",
+      "url": "https://openstax.org/books/biology-2e/pages/45-6-community-ecology",
+      "accessed": "2026-10-26"
+    },
+    {
+      "title": "OpenStax Biology 2e — scientific concepts; task scenarios and data are original and hypothetical",
+      "url": "https://openstax.org/books/biology-2e/pages/19-2-population-genetics",
+      "accessed": "2026-10-26"
+    },
+    {
+      "title": "OpenStax Biology 2e — scientific concepts; task scenarios and data are original and hypothetical",
+      "url": "https://openstax.org/books/biology-2e/pages/45-4-population-dynamics-and-regulation",
+      "accessed": "2026-10-26"
+    }
+  ],
+  "limitations": [
+    "Assistant-authored and option-by-option reviewed; not independently teacher-certified.",
+    "Semester placement is a configurable editorial allocation, not a ministry-mandated calendar.",
+    "Similarity thresholds and selector families do not prove absence of every semantic overlap.",
+    "Fresh-paper counts assume no previous attempts in that grade/subject/semester; 10/20 modes share history.",
+    "The 200-group planning target remains unmet in these buckets.",
+    "No authenticated learner submission is performed by this bank-only release.",
+    "3 prompts have computational checks; 7 rely solely on assistant semantic judgement. Computational checks do not certify wording or curriculum alignment.",
+    "Grade X semester 2 allocation is editorial, not certified against a current prescribed semester calendar.",
+    "Three numerical keys are recomputed. Seven conceptual tasks received assistant option-by-option review, not independent teacher certification.",
+    "Ten fixed distinct tasks, not unlimited generation. Closed-ID regrouping prevents superficial variants from counting as fresh questions."
+  ],
+  "preparation": {
+    "baselineActiveBeforeRepair": 23617,
+    "held": 0,
+    "patch": "biology10-repair.sql",
+    "patchSha256": "3357d0ff0a4534b09ca374fd842f88078aaccb64b696df36e19b40f2b4f5917b"
+  },
+  "privateDraftSha256": "ec02279b62d8b95332b720846884a369dafd2d23a18ce787bb36e429bb4b61b7",
+  "reviewOptions": {},
+  "patchSha256": "2872456cdf05361fb33ebe67d3fb115a2a1fd49b39375a02a7f5e481e8ecff35",
+  "scopedBackupSha256": "5767095aca1aae34237a8500db0d18e843b3cb1a6219ab3c4bcff1b391a38962"
+}

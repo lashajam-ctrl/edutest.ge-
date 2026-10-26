@@ -1,0 +1,156 @@
+{
+  "verifiedAt": "2026-10-26T05:55:55.992Z",
+  "beforeActive": 23617,
+  "afterActive": 23627,
+  "added": 10,
+  "held": [],
+  "regrouped": 46,
+  "existingKeysPreserved": 3215,
+  "oldResultsUntouched": true,
+  "scopedBackupSha256": "5767095aca1aae34237a8500db0d18e843b3cb1a6219ab3c4bcff1b391a38962",
+  "patchSha256": "2872456cdf05361fb33ebe67d3fb115a2a1fd49b39375a02a7f5e481e8ecff35",
+  "combinedPatchSha256": "9201188bc058b05febd77803e26e96d1c06889525fd03b069775639cbdbd0ab0",
+  "bucket": {
+    "grade": 10,
+    "semester": 2,
+    "subject": "ბიოლოგია",
+    "beforeRows": 67,
+    "afterRows": 77,
+    "legacySelectorGroups": 51,
+    "reviewedBeforeGroups": 31,
+    "afterGroups": 41,
+    "freshTenQuestionPapers": 4,
+    "freshTwentyQuestionPapers": 2
+  },
+  "computedAnswers": 3,
+  "editorialReviewOnly": 7,
+  "optionRationales": 40,
+  "simulatedPapers": 21,
+  "catalogRoutes": 1,
+  "existingHistoryContinuity": "pass",
+  "workloads": [
+    [
+      {
+        "requested": 10,
+        "fresh": 10,
+        "reused": 0
+      },
+      {
+        "requested": 10,
+        "fresh": 10,
+        "reused": 0
+      },
+      {
+        "requested": 10,
+        "fresh": 10,
+        "reused": 0
+      },
+      {
+        "requested": 10,
+        "fresh": 10,
+        "reused": 0
+      },
+      {
+        "requested": 10,
+        "fresh": 1,
+        "reused": 9
+      },
+      {
+        "requested": 10,
+        "fresh": 0,
+        "reused": 10
+      },
+      {
+        "requested": 10,
+        "fresh": 0,
+        "reused": 10
+      },
+      {
+        "requested": 10,
+        "fresh": 0,
+        "reused": 10
+      },
+      {
+        "requested": 10,
+        "fresh": 0,
+        "reused": 10
+      }
+    ],
+    [
+      {
+        "requested": 20,
+        "fresh": 20,
+        "reused": 0
+      },
+      {
+        "requested": 20,
+        "fresh": 20,
+        "reused": 0
+      },
+      {
+        "requested": 20,
+        "fresh": 1,
+        "reused": 19
+      },
+      {
+        "requested": 20,
+        "fresh": 0,
+        "reused": 20
+      },
+      {
+        "requested": 20,
+        "fresh": 0,
+        "reused": 20
+      }
+    ],
+    [
+      {
+        "requested": 10,
+        "fresh": 10,
+        "reused": 0
+      },
+      {
+        "requested": 20,
+        "fresh": 20,
+        "reused": 0
+      },
+      {
+        "requested": 10,
+        "fresh": 10,
+        "reused": 0
+      },
+      {
+        "requested": 20,
+        "fresh": 1,
+        "reused": 19
+      },
+      {
+        "requested": 10,
+        "fresh": 0,
+        "reused": 10
+      },
+      {
+        "requested": 20,
+        "fresh": 0,
+        "reused": 20
+      },
+      {
+        "requested": 10,
+        "fresh": 0,
+        "reused": 10
+      }
+    ]
+  ],
+  "limitations": [
+    "Assistant-authored and option-by-option reviewed; not independently teacher-certified.",
+    "Semester placement is a configurable editorial allocation, not a ministry-mandated calendar.",
+    "Similarity thresholds and selector families do not prove absence of every semantic overlap.",
+    "Fresh-paper counts assume no previous attempts in that grade/subject/semester; 10/20 modes share history.",
+    "The 200-group planning target remains unmet in these buckets.",
+    "No authenticated learner submission is performed by this bank-only release.",
+    "3 prompts have computational checks; 7 rely solely on assistant semantic judgement. Computational checks do not certify wording or curriculum alignment.",
+    "Grade X semester 2 allocation is editorial, not certified against a current prescribed semester calendar.",
+    "Three numerical keys are recomputed. Seven conceptual tasks received assistant option-by-option review, not independent teacher certification.",
+    "Ten fixed distinct tasks, not unlimited generation. Closed-ID regrouping prevents superficial variants from counting as fresh questions."
+  ]
+}
