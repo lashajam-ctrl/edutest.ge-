@@ -1,6 +1,12 @@
 name: Production health
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/production-health.yml'
+      - 'scripts/verify-production.mjs'
+      - 'tests/production-health.test.mjs'
   schedule:
     - cron: '17 */6 * * *'
 permissions:
@@ -18,4 +24,5 @@ jobs:
         with:
           node-version: '24'
       # No credentials, student submissions, or private data are used.
+      - run: node --test tests/production-health.test.mjs
       - run: node scripts/verify-production.mjs https://edutest.ge
