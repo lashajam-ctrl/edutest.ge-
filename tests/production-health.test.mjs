@@ -1,4 +1,5 @@
 import test from 'node:test';
+// Deployment-filter canary: tests-only commits run CI without deploying the Worker.
 import assert from 'node:assert/strict';
 import {assertTestTypeFilter,verifyProduction} from '../scripts/verify-production.mjs';
 const select=`<select id="s-filter-testtype" aria-label="ტესტის ტიპი" onchange="renderStudentTests()"><option value="">ყველა სახეობა</option><option value="practice">სავარჯიშო</option><option value="sum">შემაჯამებელი</option></select>`;
