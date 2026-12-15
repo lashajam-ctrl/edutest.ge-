@@ -1,3 +1,4 @@
+import {createDraftService} from "@/lib/assessment-drafts-core.mjs";
 import { env } from "cloudflare:workers";
 import { ensureSchema } from "@/db";
 import { assessmentSubjectComponents, canonicalAssessmentSubject, prepareQuestion, schoolGradeNumber, StoredAssessmentQuestion, subjectAllowedForGrade } from "@/lib/assessment";
@@ -28,7 +29,7 @@ async function handleAssessmentStart(request: Request) {
   await ensureSchema();
   const rate = await consumeRateLimit(`assessment-start:${current.user.id}`, 20, 60_000);
   if (!rate.allowed) return Response.json({ error: "ძალიან ბევრი მოთხოვნაა. სცადეთ ცოტა ხანში." }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
-  const body = await request.json().catch(() => ({})) as { testId?: unknown };
+  const body = await request.json().catch(() => ({})) as { testId?: unknown; phase?:string; sessionId?:string };
   const testId = typeof body.testId === "string" ? body.testId.slice(0, 180) : "";
   if (!testId) return Response.json({ error: "ტესტი არ არის მითითებული" }, { status: 400 });
   const test = await env.DB.prepare("SELECT * FROM assessment_tests WHERE id = ?").bind(testId).first<TestRow>();
@@ -46,6 +47,36 @@ async function handleAssessmentStart(request: Request) {
       return Response.json({ error: "ტესტი თქვენი კლასისთვის ხელმისაწვდომი არ არის" }, { status: 403 });
     }
   }
+  const preparing = body?.phase === 'prepare';
+  const ownerTest = [current.user.id, test.id];
+  if (body?.phase === 'ready') {
+    const id = body.sessionId;
+    if (typeof id !== 'string') return Response.json({}, {status:400});
+    const now = Date.now(), scheduled = now + 1500;
+    // A prepared draft holds duration only. Both writes commit together once.
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE assessment_session_drafts SET deadline_at=deadline_at+?, updated_at=?
+        WHERE session_id=? AND EXISTS (SELECT 1 FROM assessment_sessions WHERE id=? AND user_id=? AND test_id=? AND status='prepared' AND expires_at>?)`)
+        .bind(scheduled,now,id,id,...ownerTest,now),
+      env.DB.prepare(`UPDATE assessment_sessions SET status='started',started_at=?,expires_at=?+
+        (SELECT deadline_at FROM assessment_session_drafts WHERE session_id=?)
+        WHERE id=? AND user_id=? AND test_id=? AND status='prepared' AND expires_at>?`)
+        .bind(scheduled,1800000,id,id,...ownerTest,now)
+    ]);
+    const active = await env.DB.prepare("SELECT id FROM assessment_sessions WHERE id=? AND user_id=? AND test_id=? AND status='started'").bind(id,...ownerTest).first();
+    return Response.json({sessionId:id},{status:active?200:409,headers:{'Cache-Control':'no-store'}});
+  }
+  async function existing() {
+    const row=await env.DB.prepare(`SELECT s.id,s.status,d.snapshot_json FROM assessment_sessions s
+      JOIN assessment_session_drafts d ON d.session_id=s.id WHERE s.user_id=? AND s.test_id=?
+      AND s.status IN ('prepared','started') AND s.expires_at>? ORDER BY s.started_at DESC LIMIT 1`)
+      .bind(...ownerTest,Date.now()).first<{id:string;status:string;snapshot_json:string}>();
+    if(!row)return null;
+    const payload=row.status==='prepared'?{sessionId:row.id,...JSON.parse(row.snapshot_json),prepared:true}:
+      await createDraftService({db:env.DB}).load(ownerTest[0],row.id);
+    return Response.json(payload,{headers:{'Cache-Control':'no-store'}});
+  }
+  if(preparing){const prior=await existing();if(prior)return prior;}
   if (test.is_custom) {
     const attemptCount = await env.DB.prepare("SELECT COUNT(*) AS total FROM attempts WHERE user_id = ? AND test_id = ?").bind(current.user.id, test.id).first<{ total: number }>();
     if (Number(attemptCount?.total ?? 0) >= Number(test.attempts_allowed)) return Response.json({ error: "ცდების რაოდენობა ამოიწურა" }, { status: 409 });
@@ -120,12 +151,19 @@ async function handleAssessmentStart(request: Request) {
   const safeTest={id:test.id,title:test.title,subject:canonicalAssessmentSubject(test.subject,test.grade),grade:test.grade,semester:test.semester,
     time:test.time_minutes,count:questions.length,requestedCount:test.question_count,difficulty:test.difficulty,componentCounts,serverBacked:true};
   const snapshot={test:safeTest,rotation,questions},deadlineAt=startedAt+Math.max(1,Number(test.time_minutes))*60_000;
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO assessment_sessions (id,user_id,test_id,question_ids_json,presentation_json,status,started_at,expires_at) VALUES (?,?,?,?,?,'started',?,?)")
-      .bind(sessionId,current.user.id,test.id,JSON.stringify(selected.map(question=>question.id)),JSON.stringify(presentation),startedAt,expiresAt),
-    env.DB.prepare('INSERT INTO assessment_session_drafts (session_id,snapshot_json,deadline_at,updated_at) VALUES (?,?,?,?)')
-      .bind(sessionId,JSON.stringify(snapshot),deadlineAt,startedAt),
+  const writes=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO assessment_sessions (id,user_id,test_id,question_ids_json,presentation_json,status,started_at,expires_at)
+      SELECT ?,?,?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS (
+        SELECT 1 FROM assessment_sessions WHERE user_id=? AND test_id=? AND status IN ('prepared','started') AND expires_at>?)`)
+      .bind(sessionId,current.user.id,test.id,JSON.stringify(selected.map(question=>question.id)),JSON.stringify(presentation),
+        preparing?'prepared':'started',startedAt,preparing?startedAt+180000:expiresAt,Number(preparing),...ownerTest,startedAt),
+    env.DB.prepare('INSERT INTO assessment_session_drafts (session_id,snapshot_json,deadline_at,updated_at) SELECT ?,?,?,? WHERE changes()=1')
+      .bind(sessionId,JSON.stringify(snapshot),preparing?deadlineAt-startedAt:deadlineAt,startedAt),
   ]);
+  if(preparing){
+    if(!writes[0].meta.changes)return (await existing())??Response.json({},{status:409});
+    return Response.json({sessionId,...snapshot,prepared:true},{status:201,headers:{"Cache-Control":"no-store"}});
+  }
   return Response.json({sessionId,...snapshot,deadlineAt,serverNow:startedAt,revision:0}, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 

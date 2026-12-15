@@ -104,8 +104,19 @@ function renderTeacherTests(){
 }
 
 // ── Student Results ───────────────────────────────────────────────────────────
+function scoreMetricsHTML(r){
+  const hasPoints=Number(r.totalPts)>0&&r.earned!=null&&Number.isFinite(Number(r.earned));
+  return assessmentScorePending(r)?'':'<dl style="margin:0;display:grid;gap:8px">'+[
+    ...(hasPoints?[[t('score'),Number(r.earned)+'/'+Number(r.totalPts)]]:[]),
+    [t(hasPoints?'points_percentage':'percentage'),r.pct+'%'],
+    ...(r.correct!=null&&r.total>0?[[t('fully_correct_answers'),r.correct+'/'+r.total]]:[])
+  ].map(([label,value])=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;flex-wrap:wrap">
+    <dt style="font-size:14px;flex:1 1 100px">${esc(label)}</dt>
+    <dd style="margin:0;font-size:22px;font-weight:800;color:var(--blue)">${esc(value)}</dd>
+  </div>`).join('')+'</dl>';
+}
 function renderStudentResults(){
-  const el=document.getElementById('s-results-list');if(!el)return;
+  const el=document.getElementById('s-results-list');if(!el)return;el.replaceChildren();if(!studentHistoryNotice(el))return;
   const uid=CUR_USER?.email||'';
   const mine=SESSION_RESULTS.filter(r=>r.userId===uid);
   if(!mine.length){el.innerHTML='<div style="text-align:center;color:var(--gray);padding:40px">'+t('no_result_taken')+'</div>';return;}
@@ -115,9 +126,10 @@ function renderStudentResults(){
         <div><div style="font-weight:600">${esc(rTitle(r))}</div><div style="font-size:11px;color:var(--gray)">${esc(String(r.date||''))}</div></div>
         <span class="badge ${r.bc}">${performanceBadgeLabel(r.pct)}</span>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>${r.earned}/${r.totalPts} ${t('pts_label')} · ${r.correct}/${r.total} ${t('correct')}</span><span style="font-weight:600;color:var(--blue)">${r.pct}%</span></div>
+      ${scoreMetricsHTML(r)}
       <div class="pbar"><div class="pfill" style="width:${r.pct}%;background:${r.pct>=90?'#2563eb':r.pct>=70?'#16a34a':r.pct>=50?'#d97706':'#dc2626'}"></div></div>
     </div>`).join('');
+  Array.from(el.children).forEach((card,i)=>{const row=mine[i];if(assessmentScorePending(row)){card.replaceChildren();const title=document.createElement('h3');title.textContent=rTitle(row)+' · '+assessmentScorePendingLabel();card.append(title);globalThis.attachPendingStatus?.(card,row,true);}});
 }
 
 // ── Test Taking / Assignments ────────────────────────────────────────────────
@@ -266,7 +278,7 @@ function renderQ(){
   document.getElementById('q-type-badge').textContent=q.type==='multiple_choice'?'MCQ':q.type==='true_false'?'T/F':q.type==='calc'?'🧮':q.type==='order'?'🔀':q.type==='match'?'🔗':q.type==='fill'?'✏️':'Short';
   document.getElementById('q-pts-badge').textContent=q.pts+' '+t('pts_label');
   const _qtEl=document.getElementById('q-text');
-  _qtEl.textContent=qTransText(q);
+  if(window.EduTestQuestionText)window.EduTestQuestionText.render(_qtEl,qTransText(q));else _qtEl.textContent=qTransText(q);
   // Read-aloud button
   if(window.isTTSOn&&isTTSOn()){
     const _raBtn=document.createElement('button');
@@ -418,7 +430,11 @@ async function finishTest(){
 function renderResultsPage(r){
   const sumEl=document.getElementById('res-summary');
   if(sumEl){
-    if(r.pct===100){
+    if(assessmentScorePending(r)){
+      sumEl.innerHTML='<h2>'+assessmentScorePendingLabel()+'</h2><p>'+esc(rTitle(r))+'</p>';
+      if(r.totalPts>0){const score=document.createElement('p');score.textContent='შეფასებული ნაწილი — '+Number(r.earned)+'/'+Number(r.totalPts);sumEl.append(score);}
+      globalThis.attachPendingStatus?.(sumEl,r);
+    }else if(r.pct===100){
       sumEl.innerHTML=`
         <div style="font-size:52px;margin-bottom:10px">🎊</div>
         <h2 style="font-weight:800;font-size:22px;margin-bottom:6px;color:#1d4ed8">${t('bravo_perfect')}</h2>
@@ -427,24 +443,14 @@ function renderResultsPage(r){
           <p style="color:#1d4ed8;font-weight:600;font-size:14px">${t('bravo_msg')}</p>
         </div>
         <div style="display:inline-flex;align-items:center;gap:6px;padding:6px 20px;border-radius:999px;font-weight:700;font-size:15px;margin-bottom:18px" class="badge ${r.bc}">${performanceBadgeLabel(r.pct)} — ${r.pct}%</div>
-        <div style="display:flex;justify-content:center;gap:28px">
-          <div><div style="font-size:28px;font-weight:800;color:var(--blue)">${r.pct}%</div><div style="font-size:11px;color:var(--gray)">${t('percentage')}</div></div>
-          <div style="width:1px;background:var(--border)"></div>
-          <div><div style="font-size:28px;font-weight:800">${r.earned}/${r.totalPts}</div><div style="font-size:11px;color:var(--gray)">${t('score')}</div></div>
-          <div style="width:1px;background:var(--border)"></div>
-          <div><div style="font-size:28px;font-weight:800">${r.correct}/${r.total}</div><div style="font-size:11px;color:var(--gray)">${t('correct')}</div></div>
-        </div>`;
+        ${scoreMetricsHTML(r)}`;
     } else {
       sumEl.innerHTML=`
         <div style="font-size:52px;margin-bottom:10px">${r.pct>=90?'🌟':r.pct>=70?'🎉':r.pct>=50?'👍':'💪'}</div>
         <h2 style="font-weight:800;font-size:20px;margin-bottom:6px">${t('test_done')}</h2>
         <p style="color:var(--gray);margin-bottom:16px;font-size:13px">${esc(rTitle(r))}</p>
         <div style="display:inline-flex;align-items:center;gap:6px;padding:6px 20px;border-radius:999px;font-weight:700;font-size:15px;margin-bottom:18px" class="badge ${r.bc}">${performanceBadgeLabel(r.pct)} — ${r.pct}%</div>
-        <div style="display:flex;justify-content:center;gap:28px">
-          <div><div style="font-size:28px;font-weight:800;color:var(--blue)">${r.pct}%</div><div style="font-size:11px;color:var(--gray)">${t('percentage')}</div></div>
-          <div style="width:1px;background:var(--border)"></div>
-          <div><div style="font-size:28px;font-weight:800">${r.correct}/${r.total}</div><div style="font-size:11px;color:var(--gray)">${t('correct')}</div></div>
-        </div>`;
+        ${scoreMetricsHTML(r)}`;
     }
   }
   const revEl=document.getElementById('res-review');

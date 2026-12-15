@@ -120,7 +120,7 @@
   function planView(box,data){
     box.replaceChildren(element('h2','დღეს რა ვისწავლო?'),element('p','დღეს შესრულებულია '+data.completedToday+' სრული ტესტი. გასამეორებელია '+data.dueQuestions+' საკითხი.'));
     if(data.reinforcedMistakes)box.append(element('p',data.reinforcedMistakes+' შეცდომის შემდეგ დამატებითი სავარჯიშო სწორად შეასრულე. მათ მოგვიანებით დავუბრუნდებით.'));
-    if(!data.actions.length)box.append(element('p','ამ კლასისთვის რეკომენდებული ტესტები ჯერ არ არის.'));
+    if(data.semester===null)box.append(element('p','სკოლის მიმდინარე სემესტრი დაუდასტურებელია. ტესტი შეგიძლია კატალოგიდან აირჩიო.'));else if(!data.actions.length)box.append(element('p','ამ კლასისთვის რეკომენდებული ტესტები ჯერ არ არის.'));
     const list=element('div',undefined,'learning-actions');
     data.actions.forEach((action,index)=>{const card=element('section',undefined,'learning-action');card.append(element('h3',(index+1)+'. '+action.label),element('p',action.title||[action.subject,action.topic].filter(Boolean).join(' · ')));
       card.append(button('დაწყება',()=>action.kind==='practice'?startLearningPractice(action.sourceQuestionId):startTestById(action.testId)));list.append(card);});

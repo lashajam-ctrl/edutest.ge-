@@ -97,7 +97,7 @@ export async function gradeOpenResponseWithAi(input: AiGradeInput): Promise<AiGr
         max_output_tokens: 500,
       }),
     });
-    if (!response.ok) return pending("AI_GRADING_UNAVAILABLE");
+    if (!response.ok) return pending(response.status===503?"AI_GRADING_503":"AI_GRADING_UNAVAILABLE");
     const parsed = JSON.parse(outputText(await response.json() as Record<string, unknown>)) as Record<string, unknown>;
     const verdict = String(parsed.verdict), confidence = Number(parsed.confidence), scoreFraction = Number(parsed.scoreFraction);
     if (!["correct", "partial", "incorrect"].includes(verdict) || !Number.isFinite(confidence) || !Number.isFinite(scoreFraction)) return pending("AI_GRADING_INVALID");

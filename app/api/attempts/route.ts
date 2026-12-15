@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { sql, and, desc, eq, inArray } from "drizzle-orm";
 import { ensureSchema, getDb } from "@/db";
 import { adminAuditEvents, assignments, attempts, users } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
@@ -49,6 +49,30 @@ export async function GET(request: Request) {
       if (!teacherScope) return Response.json({ error: "ამ მოსწავლის შედეგებზე წვდომა არ გაქვთ" }, { status: 403 });
     }
     userId = reviewedUser.id;
+  }
+  if(scope==='home' && !requestedUser && current.user.role==='student'){
+    // Keep the existing history window for XP, streaks and subject totals.
+    // No private answer text or review payload crosses the database boundary.
+    const a=attempts.answersJson;
+    const rows=await getDb().select({
+      id:attempts.id,
+      summary:sql<string>`CASE WHEN json_valid(${a}) THEN json_object(
+        'testId',json_extract(${a},'$.testId'),'title',json_extract(${a},'$.title'),
+        'subject',json_extract(${a},'$.subject'),'date',coalesce(json_extract(${a},'$.date'),''),
+        'earned',json_extract(${a},'$.earned'),'pct',json_extract(${a},'$.pct'),
+        'xpEarned',json_extract(${a},'$.xpEarned'),'userGrade',json_extract(${a},'$.userGrade'),
+        'scoreStatus',json_extract(${a},'$.scoreStatus'),
+        'pending',max(coalesce(json_extract(${a},'$.pending'),0),
+          (SELECT count(*) FROM json_each(${a},'$.reviewed') q
+           WHERE CASE WHEN q.type='object' THEN json_extract(q.value,'$.gradingStatus')='pending' ELSE 0 END)),
+        'verified',coalesce(json_extract(${a},'$.verified'),1)
+      ) ELSE NULL END`
+    }).from(attempts).where(eq(attempts.userId,userId)).orderBy(desc(attempts.submittedAt)).limit(250);
+    if(rows.some(row=>!row.summary))return Response.json({error:'history unavailable'},{status:503});
+    return Response.json({summary:true,attempts:rows.map(({id,summary})=>{
+      const result=JSON.parse(summary);result.verified=Boolean(result.verified);
+      return {id,result};
+    })},{headers:{'Cache-Control':'private, no-store'}});
   }
   const rows = await getDb().select().from(attempts).where(eq(attempts.userId, userId)).orderBy(desc(attempts.submittedAt)).limit(250);
   return Response.json({ attempts: rows.map(row => ({ ...row, result: parseResult(row.answersJson) })) }, { headers: { "Cache-Control": "no-store" } });

@@ -13,28 +13,107 @@
     if(reload){const b=document.createElement('button');b.className='btn btn-outline btn-sm';b.textContent='შენახული ვერსიის გახსნა';b.onclick=()=>resumeSavedAssessment(serverSessionId);box.append(b);}
   }
   function draftBody(){return {sessionId:serverSessionId,answers:qAnswers,questionIndex:qIdx,revision:draftRevision};}
+  let pendingDraftSave=null;
+  let draftView=0;
+  const draftSignature=()=>JSON.stringify([qAnswers,qIdx]);
+  const draftPaneActive=()=>Boolean(document.getElementById('p-take-test')?.classList.contains('active'));
+  const draftScope=()=>({id:serverSessionId,identity:draftOwner,view:draftView,revision:draftRevision});
+  const sameDraftScope=scope=>scope.id===serverSessionId&&scope.identity===owner()&&scope.view===draftView&&scope.revision===draftRevision&&draftPaneActive();
   async function saveDraft(){
+    if(!deadlineMs)return false;
     if(draftPromise){await draftPromise;return saveDraft();}
     if(!serverSessionId||owner()!==draftOwner||draftConflict)return !draftConflict;
-    const data=draftBody(),signature=JSON.stringify([data.answers,data.questionIndex]);
-    if(signature===lastDraft)return true;
-    if(Date.now()+clockOffset>deadlineMs)return true;
     const id=serverSessionId,identity=draftOwner;
+    const data=draftBody(),signature=JSON.stringify([data.answers,data.questionIndex]);
+    if(pendingDraftSave&&(pendingDraftSave.id!==id||pendingDraftSave.identity!==identity))pendingDraftSave=null;
+    if(!pendingDraftSave&&signature===lastDraft)return true;
+    const remaining=deadlineMs-performance.now()-clockOffset;
+    if(remaining<0&&!pendingDraftSave){
+      draftStatus('ტესტის დრო ამოიწურა. ბოლო ცვლილებები არ შენახულა. შეგიძლია გახსნა შენახული ვერსია.',true);
+      return false;
+    }
+    // Retry the original serialized packet before sending changes typed
+    // afterwards. Its receipt must not acknowledge those newer edits.
+    const packet=pendingDraftSave||{id,identity,signature,revision:data.revision,body:JSON.stringify(data)};
+    pendingDraftSave=packet;
     draftStatus('პასუხები ინახება…');
     draftPromise=(async()=>{try{
-      // Never let an autosave consume the final-submit transport allowance.
-      const saveTimeout=Math.max(250,Math.min(15000,Math.ceil(deadlineMs-Date.now()-clockOffset)));
-      const response=await fetch('/api/assessments/draft',{method:'POST',credentials:'include',signal:AbortSignal.timeout(saveTimeout),headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      // Beyond the deadline the same packet can only recover a prior receipt.
+      const saveTimeout=remaining<0?3000:Math.max(250,Math.min(15000,Math.ceil(deadlineMs-performance.now()-clockOffset)));
+      const response=await fetch('/api/assessments/draft',{method:'POST',credentials:'include',signal:AbortSignal.timeout(saveTimeout),headers:{'Content-Type':'application/json'},body:packet.body});
       const result=await response.json().catch(()=>({}));
-      if(id!==serverSessionId||identity!==owner())return false;
-      if(response.status===409){draftConflict=true;draftStatus('ტესტი სხვა ჩანართში შეიცვალა. გახსენი შენახული ვერსია.',true);return false;}
-      if(!response.ok)throw new Error('save');
-      draftRevision=result.revision;lastDraft=signature;draftStatus('✓ პასუხები შენახულია');return true;
-    }catch{if(id===serverSessionId&&identity===owner())draftStatus('პასუხები ჯერ ვერ შეინახა. არ დახურო გვერდი — კავშირის აღდგენისას კვლავ ვცდით.');return false;}
+      if(id!==serverSessionId||identity!==owner()||pendingDraftSave!==packet)return false;
+      if(response.status===409){pendingDraftSave=null;draftConflict=true;draftStatus('ტესტი სხვა ჩანართში შეიცვალა. გახსენი შენახული ვერსია.',true);return false;}
+      if(response.status===410){pendingDraftSave=null;draftStatus('ტესტის დრო ამოიწურა. ბოლო ცვლილებები არ შენახულა. შეგიძლია გახსნა შენახული ვერსია.',true);return false;}
+      if(!response.ok||result.saved!==true||result.revision!==packet.revision+1){
+        if(response.status>=400&&response.status<500&&response.status!==408&&response.status!==429)pendingDraftSave=null;
+        throw new Error('save');
+      }
+      forgetInput(id);pendingDraftSave=null;draftRevision=result.revision;lastDraft=packet.signature;
+      if(JSON.stringify([qAnswers,qIdx])===lastDraft)draftStatus('✓ პასუხები შენახულია');
+      return true;
+    }catch{if(id===serverSessionId&&identity===owner())draftStatus('პასუხების შენახვა ვერ დადასტურდა. არ დახურო გვერდი; კავშირის აღდგენისას კვლავ ვცდით.');return false;}
     finally{draftPromise=null;}})();
-    return draftPromise;
+    const saved=await draftPromise;
+    // A click or keystroke during the request is not covered by its ack.
+    if(saved&&id===serverSessionId&&identity===owner()&&JSON.stringify([qAnswers,qIdx])!==lastDraft)return saveDraft();
+    return saved;
   }
+  // Keep only pending learner input in this tab, never the test payload.
+  const recoveryKey='edutest.pending.v1';
+  const changes=typeof BroadcastChannel==='function'?new BroadcastChannel('edutest.draft.cleanup'):null;
+  function pendingInput(){
+    try{return JSON.parse(sessionStorage.getItem(recoveryKey));}catch{return null;}
+  }
+  function forgetInput(id){
+    try{if(!id||pendingInput()?.sessionId===id)sessionStorage.removeItem(recoveryKey);}catch{}
+  }
+  function clearEverywhere(id){
+    forgetInput(id);changes?.postMessage({id});
+  }
+  window.clearPendingAssessmentInput=()=>{clearEverywhere(null);window.discardAssessmentDraftChanges();};
+  let closedView=-1;
+  changes?.addEventListener('message',({data})=>{
+    forgetInput(data.id);
+    if(!data.id)draftConflict=true;
+    if(data.id===serverSessionId)closedView=draftView;
+  });
+  function recoverInput(fresh){
+    const row=pendingInput();
+    if(!row)return;
+    if(row.user!==CUR_USER?.cloudId){forgetInput();return;}
+    if(row.sessionId!==serverSessionId)return;
+    if(row.revision!==fresh.revision||fresh.deadlineAt<=fresh.serverNow||
+       row.test!==String(curTest.id)||!Number.isInteger(row.questionIndex)||
+       row.questionIndex<0||row.questionIndex>=curTestQs.length||
+       !row.answers||typeof row.answers!=='object'||draftSignature()!==lastDraft){
+      forgetInput(serverSessionId);return;
+    }
+    qAnswers=row.answers;qIdx=row.questionIndex;
+    renderQ();buildDots();
+  }
+  // The browser may cancel ordinary fetches on reload. Use the same
+  // revision guard as autosave and never claim a receipt on unload.
+  window.addEventListener('pagehide',event=>{
+    if(event.persisted||closedView===draftView||!serverSessionId||owner()!==draftOwner||!draftPaneActive()||
+       draftConflict||serverSubmitting||
+       draftSignature()===lastDraft)return;
+    if(CUR_USER?.cloudId)try{
+      sessionStorage.setItem(recoveryKey,JSON.stringify({...draftBody(),user:CUR_USER.cloudId,test:String(curTest.id)}));
+    }catch{}
+    try{
+      void fetch('/api/assessments/draft',{method:'POST',credentials:'include',
+        keepalive:true,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(draftBody())}).catch(()=>{});
+    }catch{}
+  });
   window.flushAssessmentDraft=saveDraft;
+  window.discardAssessmentDraftChanges=function(){
+    forgetInput(serverSessionId);
+    clearTimeout(draftTimer);draftTimer=null;
+    ++draftView;
+    serverSessionId=null;pendingDraftSave=null;draftOwner='';lastDraft='';draftConflict=false;
+  };
   document.addEventListener('input',()=>{clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,600);});
   document.addEventListener('change',()=>{clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,300);});
   document.addEventListener('click',event=>{if(event.target.closest?.('#p-take-test')){clearTimeout(draftTimer);draftTimer=setTimeout(saveDraft,300);}});
@@ -48,6 +127,7 @@
     }catch(error){announce(error.message||'ტესტი ვერ აღდგა.');}
   };
   window.refreshSavedAssessments=async function(){
+    if(CUR_USER?.cloudId&&pendingInput()?.user!==CUR_USER.cloudId)forgetInput();
     const identity=owner(),home=document.getElementById('s-home');if(!identity||!home||CUR_USER.role!=='student')return;
     let box=document.getElementById('saved-assessments');if(!box){box=document.createElement('section');box.id='saved-assessments';box.className='card learning-panel';box.setAttribute('aria-live','polite');home.prepend(box);}
     try{const r=await fetch('/api/assessments/draft',{credentials:'include',cache:'no-store'}),data=await r.json();if(identity!==owner())return;if(!r.ok)throw new Error('load');box.replaceChildren();
@@ -165,7 +245,19 @@
     return {badge:'❌ გასაუმჯობესებელი',bc:'b-red'};
   }
 
+  let opening=0;
   startTest=async function(){
+    const token=++opening;
+    const heading=document.getElementById('tt-title'),timer=document.getElementById('timer');
+    const loading=on=>{
+      for(const id of ['q-counter','q-dots','tt-progress-bar']){const n=document.getElementById(id);if(n)n.hidden=on;}
+      if(on)timer.style.display='none';
+    };
+    clearInterval(timerInt);deadlineMs=0;loading(true);
+    document.getElementById('q-card').inert=true;
+    document.getElementById('q-card').style.visibility='hidden';
+    heading.textContent='დაწყების დრო მოწმდება…';
+
     if(!CUR_USER){go('login');return;}
     let requestedId=curTest&&curTest.id;
     if(!requestedId){announce('ტესტი ვერ მოიძებნა.');go(curRole==='teacher'?'teacher':'student');return;}
@@ -188,10 +280,10 @@
     try{
       const response=resumed?null:await fetch('/api/assessments/start',{
         method:'POST',credentials:'include',headers:{'Content-Type':'application/json',Accept:'application/json'},
-        body:JSON.stringify({testId:String(requestedId)})
+        body:JSON.stringify({phase:"prepare",testId:String(requestedId)}),signal:AbortSignal.timeout(30000)
       });
       const data=resumed||await response.json().catch(()=>({}));
-      if(identity!==owner())return;
+      if(token!==opening||identity!==owner()||!draftPaneActive())return;
       if(response&&!response.ok){
         if(response.status===404){
           await loadServerCatalog(true);
@@ -199,9 +291,10 @@
         }
         throw new Error(data.error||'ტესტი ვერ დაიწყო');
       }
-      serverSessionId=data.sessionId;
+      ++draftView;
+      serverSessionId=data.sessionId;pendingDraftSave=null;
       draftOwner=identity;draftRevision=data.revision||0;draftConflict=false;
-      clockOffset=Number(data.serverNow||Date.now())-Date.now();deadlineMs=Number(data.deadlineAt||Date.now()+Number(data.test?.time||20)*60000);
+      deadlineMs=0;
       curTestQs=(data.questions||[]).map(adaptQuestion);
       qIdx=Number(data.questionIndex||0);qAnswers=data.answers||{};_tabSwitchCount=0;
       lastDraft=JSON.stringify([qAnswers,qIdx]);draftStatus(data.resumed?'✓ ტესტი აღდგენილია':'✓ პასუხები ავტომატურად შეინახება');
@@ -219,13 +312,58 @@
           : '';
       }
       if(timerInt)clearInterval(timerInt);
-      timerSec=Math.max(0,Math.ceil((deadlineMs-Date.now()-clockOffset)/1000));
-      const timer=document.getElementById('timer');if(timer)timer.style.display='';
-      const title=document.getElementById('tt-title');if(title)title.textContent=curTest.title||txTitle(curTest);
-      renderQ();buildDots();updateTimer();
-      timerInt=setInterval(()=>{timerSec=Math.max(0,Math.ceil((deadlineMs-Date.now()-clockOffset)/1000));updateTimer();if(timerSec<=0){clearInterval(timerInt);finishTest();}},1000);
+      if(heading)heading.textContent='დაწყების დრო მოწმდება…';
+      const card=document.getElementById('q-card');
+      const lock=on=>{card.inert=on;card.style.visibility=on?'hidden':'';loading(on);};
+      lock(true);
+
+      const scope=draftScope();
+      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      const limit=performance.now()+14000;
+      let retryAt=0;
+      draftStatus('ტესტის დაწყების დრო მოწმდება…');
+      // Never render the prompt on a guessed clock. A delayed ready response
+      // need not block the independent, owned draft receipt.
+      while((token===opening&&sameDraftScope(scope))&&performance.now()<limit){
+        if(data.prepared&&performance.now()>=retryAt){
+          retryAt=performance.now()+5000;
+          void fetch('/api/assessments/start',{method:'POST',credentials:'include',
+            headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(5000),
+            body:JSON.stringify({phase:'ready',testId:String(requestedId),sessionId:scope.id})}).catch(()=>{});
+          await wait(150);
+        }
+        const sent=performance.now();
+        let fresh;
+        try{
+          const r=await fetch('/api/assessments/draft?sessionId='+encodeURIComponent(scope.id),{cache:'no-store',signal:AbortSignal.timeout(2200)});
+          if(r.ok)fresh=await r.json();
+        }catch{}
+        const received=performance.now();
+        if(!(token===opening&&sameDraftScope(scope)))return;
+        if(received-sent>1000||fresh?.sessionId!==scope.id||![fresh.startedAt,fresh.serverNow,fresh.deadlineAt].every(Number.isSafeInteger)||
+           fresh.deadlineAt<=fresh.startedAt||fresh.startedAt-fresh.serverNow>2000){
+          await wait(450);continue;
+        }
+        if(fresh.revision!==scope.revision){draftConflict=true;throw Error('პასუხები შეიცვალა. განაახლე გვერდი.');}
+        // Receipt time yields a lower bound on server time, never an early reveal.
+        const release=received+fresh.startedAt-fresh.serverNow+3;
+        while(performance.now()<release)await wait(Math.ceil(release-performance.now()));
+        if(!(token===opening&&sameDraftScope(scope)))return;
+        clockOffset=fresh.serverNow-received;deadlineMs=fresh.deadlineAt;
+        if(heading)heading.textContent=curTest.title||txTitle(curTest);
+        renderQ();buildDots();recoverInput(fresh);lock(false);
+        break;
+      }
+      if(!(token===opening&&sameDraftScope(scope)))return;
+      if(!deadlineMs)throw Error('დაწყების დრო ვერ დადასტურდა. სცადე ხელახლა.');
+      draftStatus(data.resumed?'✓ ტესტი აღდგენილია':'✓ პასუხები ავტომატურად შეინახება');
+      if(draftSignature()!==lastDraft)setTimeout(saveDraft,0);
+      timerSec=Math.max(0,Math.ceil((deadlineMs-performance.now()-clockOffset)/1000));
+      timer.style.display='';updateTimer();
+      timerInt=setInterval(()=>{timerSec=Math.max(0,Math.ceil((deadlineMs-performance.now()-clockOffset)/1000));updateTimer();if(timerSec<=0){clearInterval(timerInt);finishTest();}},250);
       if(timerSec<=0){clearInterval(timerInt);finishTest();}
     }catch(error){
+      if(token!==opening||identity!==owner())return;
       serverSessionId=null;
       announce(catalogErrorMessage(error));
       go(curRole==='teacher'?'teacher':'student');
@@ -247,6 +385,80 @@
     return previousStartTestById(target.id,practice);
   };
 
+  const hasVerifiedResult=data=>data?.result?.verified===true&&Array.isArray(data.result.reviewed)&&Number.isFinite(data.result.pct);
+  globalThis.attachPendingStatus=function(summary,result,history=false){
+    const id=result._serverAttemptId,identity=owner();
+    if(!id||!identity||result._historyReadOnly||!Array.isArray(result.reviewed)||result.verified!==true||!assessmentScorePending(result))return;
+    const label=(ka,en,ru)=>LANG==='en'?en:LANG==='ru'?ru:ka;
+    const reasons={
+      unavailable:label('შეფასების სერვისიდან პასუხი ვერ მივიღეთ.','The grading service did not return a usable response.','Не удалось получить ответ сервиса оценки.'),
+      invalid_result:label('შემფასებლის პასუხის ფორმატი შეუსაბამოა.','The grading response had an invalid format.','Неверный формат ответа сервиса оценки.'),
+      uncertain:label('ავტომატურმა შემფასებელმა ქულა საკმარისი სანდოობით ვერ დაადგინა.','The grader could not determine a score confidently.','Не удалось уверенно определить оценку.'),
+      length_limit:label('ტექსტის სიგრძემ ავტომატური შეფასების ზღვარს გადააჭარბა.','The text exceeded the grading length limit.','Текст превышает ограничение длины для оценки.'),
+      not_graded:label('ავტომატური შეფასება ვერ შესრულდა.','Automatic grading could not be completed.','Автоматическая оценка не выполнена.')
+    };
+    const categories=new Set(result.reviewed.filter(q=>q?.gradingStatus==='pending').map(q=>q.pendingReason));
+    const retry=result.reviewed.find(q=>q.gradingStatus==='pending'&&q.pendingReason==='service_503_v1')?.id;
+    const guide=document.createElement('p');
+    const later=categories.size===1&&categories.has('unavailable');
+    guide.textContent=[...Array.from(categories,c=>Object.hasOwn(reasons,c)?reasons[c]:''),
+      later?label('სტატუსი მოგვიანებით შეამოწმე. თუ არ შეიცვალა, მიმართე მასწავლებელს.','Check later. If unchanged, ask your teacher.','Проверьте позже. Если изменений нет, обратитесь к учителю.'):
+      label('პასუხის განხილვისთვის მიმართე მასწავლებელს.','Ask your teacher to review the answer.','Обратитесь к учителю для разбора ответа.'),
+      label('ღილაკი მხოლოდ შენახულ შედეგს ამოწმებს.','This button only checks the saved result.','Кнопка только проверяет сохранённый результат.')
+    ].filter(Boolean).join(' ');
+    if(retry)guide.textContent=label('სერვისი დროებით მიუწვდომელი იყო. შეგიძლია ხელახლა შეაფასებინო ერთი შენახული პასუხი.','The service was unavailable. Retry grading one saved answer.','Сервис был недоступен. Можно повторить оценку одного сохранённого ответа.');
+    summary.append(guide);
+    const button=document.createElement('button'),note=document.createElement('p');
+    button.type='button';button.className='btn btn-outline';
+    button.textContent=retry?label('შეფასების ხელახლა ცდა','Retry grading','Повторить оценку'):label('სტატუსის შემოწმება','Check status','Проверить статус');
+    note.setAttribute('role','status');
+    button.onclick=async()=>{
+      if(button.disabled||owner()!==identity)return;
+      button.disabled=true;
+      note.textContent=label('ვამოწმებთ…','Checking…','Проверяем…');
+      let receipt;
+      if(retry){
+        try{
+          const r=await fetch('/api/assessments/submit',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({sessionId:id,questionId:retry,action:'retry503'}),signal:AbortSignal.timeout(18000)});
+          const data=r.ok?await r.json():null;
+          if(hasVerifiedResult(data))receipt={state:'confirmed',data};
+        }catch{}
+      }
+      receipt??=await lookupVerifiedSubmission(id);
+      button.disabled=false;
+      if(!button.isConnected||owner()!==identity||!document.querySelector(history?'#p-student.active #s-results:not(.hidden)':'#p-results.active'))return;
+      const next=receipt.data?.result;
+      if(receipt.state!=='confirmed'||next.testId!==result.testId||next.total!==result.total||
+         next.reviewed.length!==result.reviewed.length||next.reviewed.some((q,i)=>q?.id!==result.reviewed[i]?.id)||
+         (!assessmentScorePending(next)&&(next.scoreStatus!=='final'||!Number.isFinite(next.earned)||!(next.totalPts>0)))){
+        note.textContent=label('სტატუსი ვერ შემოწმდა. სცადე ხელახლა.','Unable to check. Try again.','Не удалось проверить. Повторите попытку.');
+        return;
+      }
+      if(assessmentScorePending(next)&&next.pending===result.pending&&next.reviewed.every((q,i)=>q.pendingReason===result.reviewed[i].pendingReason)){
+        note.textContent=label('შეფასება ჯერ არ დასრულებულა. პასუხის ხელახლა გაგზავნა საჭირო არ არის.','Still awaiting grading. No need to resubmit.','Оценка ещё не готова. Повторная отправка не нужна.');
+        return;
+      }
+      const updated={...result,...next,reviewed:history?next.reviewed:next.reviewed.map(adaptReviewed),_serverAttemptId:id};
+      if(!assessmentScorePending(updated))Object.assign(updated,resultBadge(updated.pct));
+      const index=SESSION_RESULTS.findIndex(item=>item._serverAttemptId===id);
+      if(index>=0)SESSION_RESULTS.splice(index,1,updated);
+      if(history){renderStudentResults();return;}
+      _lastResult=updated;
+      renderResultsPage(updated);
+    };
+    summary.append(button,note);
+  };
+  async function lookupVerifiedSubmission(sessionId){
+    try{
+      const response=await fetch('/api/assessments/submit?sessionId='+encodeURIComponent(sessionId),{
+        method:'GET',credentials:'include',cache:'no-store',signal:AbortSignal.timeout(8000),headers:{Accept:'application/json'}
+      });
+      if(response.status===404)return {state:'missing'};
+      const data=response.ok?await response.json().catch(()=>null):null;
+      return hasVerifiedResult(data)?{state:'confirmed',data}:{state:'unknown'};
+    }catch{return {state:'unknown'};}
+  }
   function resultSideEffect(task){
     try{Promise.resolve(task()).catch(()=>console.warn('assessment_result_optional_step_failed'));}
     catch{console.warn('assessment_result_optional_step_failed');}
@@ -290,6 +502,7 @@
   finishTest=async function(){
     hideSubmitModal();
     if(serverSubmitting)return;
+    if(!deadlineMs)return;
     if(!serverSessionId){
       if(document.getElementById('p-results')?.classList.contains('active'))return;
       announce('უსაფრთხო ტესტის სესია ვერ მოიძებნა.');return;
@@ -298,7 +511,8 @@
     const submittingOwner=owner(),submittingSession=serverSessionId;
     try{
       if(draftConflict){draftStatus('ჯერ გახსენი სხვა ჩანართში შენახული ვერსია.',true);return;}
-      await saveDraft();
+      const saved=await saveDraft();
+      if(!saved&&pendingDraftSave)return;
       if(owner()!==submittingOwner||serverSessionId!==submittingSession)return;
       if(draftConflict)return;
       setTestLoading('პასუხები სერვერზე მოწმდება…');
@@ -331,6 +545,7 @@
       const previous=SESSION_RESULTS.findIndex(item=>item._serverAttemptId===submittingSession);
       if(previous>=0)SESSION_RESULTS.splice(previous,1,result);else SESSION_RESULTS.unshift(result);
       _lastResult=result;resultSideEffect(()=>saveResults());
+      resultSideEffect(()=>clearEverywhere(submittingSession));
       showVerifiedResult(result);
       serverSessionId=null;
       draftOwner='';lastDraft='';
@@ -341,7 +556,7 @@
       if(typeof maybeAutoSpeakResult==='function')setTimeout(()=>{if(owner()===submittingOwner)resultSideEffect(()=>maybeAutoSpeakResult(result));},120);
     }catch(error){
       if(owner()!==submittingOwner||serverSessionId!==submittingSession)return;
-      if(Date.now()+clockOffset<deadlineMs){renderQ();buildDots();}
+      if(globalThis.performance&&performance.now()+clockOffset<deadlineMs){renderQ();buildDots();}
       const box=document.getElementById('q-opts');
       if(box){const retry=document.createElement('button');retry.className='btn btn-primary';retry.textContent='პასუხების ხელახლა გაგზავნა';retry.onclick=()=>finishTest();box.append(retry);}
       announce(catalogErrorMessage(error)+' პასუხები შენარჩუნებულია და შეგიძლიათ ხელახლა გაგზავნოთ.');

@@ -262,7 +262,7 @@ function sNav(id,el){
   const tb=document.getElementById('s-topbar-title');if(tb)tb.textContent=titles[id]||'';
   const sb=document.getElementById('s-back-btn');if(sb)sb.style.display=(id==='s-home')?'none':'inline-flex';
   if(id==='s-tests')renderStudentTests();
-  if(id==='s-results')renderStudentResults();
+  if(id==='s-results'){if(studentHistoryView().summary)void loadStudentResultHistory(CUR_USER,EDUTEST_AUTH_GENERATION,false);renderStudentResults();}
   if(id==='s-home'){updateStudentHomeStats();renderAssignedTests();}
 }
 
@@ -991,19 +991,10 @@ function learningResultFingerprint(row){
 async function hydrateServerLearningState(appUser,generation){
   if(!appUser||!appUser.emailVerified)return;
   try{
-    const [stateResponse,attemptResponse]=await Promise.all([fetch('/api/user-state',{credentials:'include',cache:'no-store'}),fetch('/api/attempts',{credentials:'include',cache:'no-store'})]);
-    const [statePayload,attemptPayload]=await Promise.all([stateResponse.ok?stateResponse.json():null,attemptResponse.ok?attemptResponse.json():null]);
+    const [stateResponse]=await Promise.all([fetch('/api/user-state',{credentials:'include',cache:'no-store'}),loadStudentResultHistory(appUser,generation,appUser.role==='student')]);
+    const statePayload=stateResponse.ok?await stateResponse.json():null;
     if(generation!==EDUTEST_AUTH_GENERATION)return;
     if(statePayload)Object.entries(statePayload.state||{}).forEach(([key,value])=>{if(isDurableLearningKey(key,appUser.email)&&typeof value==='string')localStorage.setItem(key,value);});
-    if(attemptPayload){
-      const remote=(attemptPayload.attempts||[]).map(row=>Object.assign({},row.result||{},{userId:appUser.email,_serverAttemptId:row.id,verified:true}));
-      const remoteIds=new Set(remote.map(row=>row._serverAttemptId)),remoteFingerprints=new Set(remote.map(learningResultFingerprint)),seen=new Set();
-      const local=[...SESSION_RESULTS,...(_ls('edutest_results')||[])].filter(row=>{
-        if(row.userId!==appUser.email||(row._serverAttemptId&&remoteIds.has(row._serverAttemptId))||remoteFingerprints.has(learningResultFingerprint(row)))return false;
-        const key=JSON.stringify(row);if(seen.has(key))return false;seen.add(key);return true;
-      });
-      SESSION_RESULTS.splice(0,SESSION_RESULTS.length,...remote,...local);_lsSet('edutest_results',SESSION_RESULTS);
-    }
   }catch(e){console.warn('learning state restore',e);}
   if(generation!==EDUTEST_AUTH_GENERATION)return;
   if(EDUTEST_STATE_SYNC_TIMER)clearInterval(EDUTEST_STATE_SYNC_TIMER);
@@ -1057,4 +1048,84 @@ function oauthStatusMessage(status){
     'registration-details-required':'ანგარიში ვერ მოიძებნა. სოციალური ღილაკით ხელახლა გაგრძელებისას ახალი ანგარიში ავტომატურად შეიქმნება.',
     'provider-in-use':'ეს სოციალური ანგარიში სხვა მომხმარებელზეა მიბმული.'
   })[status]||'ავტორიზაცია ვერ დასრულდა. სცადეთ ხელახლა.';
+}
+
+function assessmentScorePending(r){return r?.pending>0||r?.scoreStatus==='pending'||r?.scoreStatus==='provisional'||r?.reviewed?.some(q=>q.gradingStatus==='pending');}
+function assessmentScorePendingLabel(){return 'შეფასების მოლოდინშია';}
+// Read-only student views: request failure is not evidence of an empty history.
+let STUDENT_HISTORY_VIEW={email:'',generation:-1,status:'loading',promise:null};
+function studentHistoryView(){
+  return STUDENT_HISTORY_VIEW.email===CUR_USER?.email?STUDENT_HISTORY_VIEW:{status:'loading'};
+}
+function refreshStudentHistoryViews(){
+  if(!studentHistoryView().summary&&typeof renderStudentResults==='function')renderStudentResults();
+  if(typeof updateStudentHomeStats==='function'&&CUR_USER?.role==='student')updateStudentHomeStats();else if(typeof renderStudentHomeHistory==='function')renderStudentHomeHistory();
+}
+function studentRetryFocus(button,headingId){
+  const active=document.activeElement;
+  if(button&&(active===button||active===document.body||!active?.isConnected))document.getElementById(headingId)?.focus();
+}
+async function retryStudentHistory(){
+  if(!CUR_USER)return false;
+  const button=document.activeElement?.id==='s-history-retry'?document.activeElement:null;
+  const result=await loadStudentResultHistory(CUR_USER,EDUTEST_AUTH_GENERATION,!!studentHistoryView().summary);
+  if(result)studentRetryFocus(button,'s-results-heading');
+  return result;
+}
+async function loadStudentResultHistory(appUser,generation,summary=false){
+  if(!appUser?.emailVerified)return false;
+  if(STUDENT_HISTORY_VIEW.email===appUser.email&&STUDENT_HISTORY_VIEW.generation===generation&&STUDENT_HISTORY_VIEW.promise&&(summary||!STUDENT_HISTORY_VIEW.summary))return STUDENT_HISTORY_VIEW.promise;
+  // Boot intentionally loads no private cache before server authentication.
+  // Hydrate only this already authenticated owner's cached view, never another
+  // user's records, and never treat it as a successful server response.
+  if(generation!==EDUTEST_AUTH_GENERATION)return false;
+  const cached=!studentHistoryView().summary&&typeof _ls==='function'?_ls('edutest_results'):[];
+  if(Array.isArray(cached))for(const row of cached){if(row?.userId!==appUser.email)continue;const exists=SESSION_RESULTS.some(item=>item.userId===row.userId&&(row._serverAttemptId?item._serverAttemptId===row._serverAttemptId:JSON.stringify(item)===JSON.stringify(row)));if(!exists)SESSION_RESULTS.push(row);}
+  const state={email:appUser.email,generation,summary,status:'loading',promise:null};STUDENT_HISTORY_VIEW=state;
+  refreshStudentHistoryViews();
+  state.promise=(async()=>{
+
+
+    try{
+      const response=await fetch(summary?'/api/attempts?scope=home':'/api/attempts',{credentials:'include',cache:'no-store'});
+      if(generation!==EDUTEST_AUTH_GENERATION||STUDENT_HISTORY_VIEW!==state)return false;
+      if(response.status===401||response.status===403){state.status='expired';return false;}
+      if(!response.ok)throw Error('history unavailable');
+      const payload=await response.json();
+      if(generation!==EDUTEST_AUTH_GENERATION||STUDENT_HISTORY_VIEW!==state)return false;
+      if(summary&&payload.summary!==true)state.summary=false;
+      if(!Array.isArray(payload.attempts)||(!summary&&payload.summary===true))throw Error('invalid history response');
+      const remote=payload.attempts.map(row=>Object.assign({},row.result||{},{userId:appUser.email,_serverAttemptId:row.id,verified:row.result?.verified!==false,_summaryOnly:state.summary}));
+      const remoteIds=new Set(remote.map(row=>row._serverAttemptId)),remoteFingerprints=new Set(remote.map(learningResultFingerprint)),seen=new Set();
+      const local=[...SESSION_RESULTS,...(_ls('edutest_results')||[])].filter(row=>{
+        if(row._summaryOnly||row.userId!==appUser.email||(row._serverAttemptId&&remoteIds.has(row._serverAttemptId))||remoteFingerprints.has(learningResultFingerprint(row)))return false;
+        const key=JSON.stringify(row);if(seen.has(key))return false;seen.add(key);return true;
+      });
+      SESSION_RESULTS.splice(0,SESSION_RESULTS.length,...remote,...local);if(!state.summary)_lsSet('edutest_results',SESSION_RESULTS);
+      state.status='ready';return true;
+    }catch(_){if(generation===EDUTEST_AUTH_GENERATION&&STUDENT_HISTORY_VIEW===state)state.status='error';return false;}
+    finally{if(STUDENT_HISTORY_VIEW===state){state.promise=null;refreshStudentHistoryViews();}}
+  })();
+  return state.promise;
+}
+function studentHistoryNotice(host,retryId='s-history-retry'){
+  const state=studentHistoryView();
+  if(state.status==='ready')return true;
+  const notice=document.createElement('div');notice.setAttribute('role','status');notice.style.cssText='padding:16px 0;font-size:14px';
+  notice.textContent=state.status==='expired'?'სესიის ვადა ამოიწურა. შედეგების სანახავად თავიდან შედი.':state.status==='error'?'შედეგები ვერ ჩაიტვირთა':'შედეგები იტვირთება…';host.append(notice);
+  if(state.status==='expired')return false;
+  const cached=SESSION_RESULTS.some(row=>row.userId===CUR_USER?.email);
+  if(cached){const label=document.createElement('p');label.textContent='ნაჩვენებია ბოლო შენახული მონაცემები — სერვერთან განახლება ჯერ არ დადასტურებულა.';host.append(label);}
+  if(state.status==='error'||state.status==='loading'){
+    const retry=document.createElement('button');retry.id=retryId;retry.type='button';retry.className='btn btn-outline';retry.disabled=state.status==='loading';retry.textContent=retry.disabled?'იტვირთება…':'ხელახლა ცდა';
+    retry.onclick=()=>{const button=document.activeElement===retry?retry:null;loadStudentResultHistory(CUR_USER,EDUTEST_AUTH_GENERATION,retryId==='s-home-history-retry'&&!!studentHistoryView().summary).then(ok=>{if(ok)studentRetryFocus(button,retryId==='s-history-retry'?'s-results-heading':'s-home-history-heading');});};host.append(retry);
+  }
+  return cached&&!(retryId==='s-history-retry'&&SESSION_RESULTS.some(row=>row.userId===CUR_USER?.email&&row._summaryOnly));
+}
+function renderStudentHomeHistory(){
+  const host=document.getElementById('s-home-recent');if(!host)return;host.replaceChildren();
+  if(!studentHistoryNotice(host,'s-home-history-retry'))return;
+  const mine=SESSION_RESULTS.filter(row=>row.userId===CUR_USER?.email).slice(0,3);
+  if(!mine.length){const empty=document.createElement('p');empty.textContent=t('no_test_taken');host.append(empty);return;}
+  for(const row of mine){const p=document.createElement('p');p.textContent=rTitle(row)+' · '+(assessmentScorePending(row)?assessmentScorePendingLabel():Number(row.pct)+'%');host.append(p);}
 }
