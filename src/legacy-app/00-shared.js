@@ -127,6 +127,7 @@ const I18N={
     your_ans:'თქვ.',
     correct_ans:'სწ.',
     pending_pts:'⏳ pending',
+    points_percentage:'ქულების პროცენტი',fully_correct_answers:'სრულად სწორი პასუხები',
     enter_number_ans:'ჩაწერეთ რიცხვითი პასუხი',
     drag_to_order:'გადააადგილეთ სწორი თანმიმდ.',
     test_done:'ტესტი დასრულდა!',
@@ -280,6 +281,7 @@ const I18N={
     your_ans:'Ans.',
     correct_ans:'Corr.',
     pending_pts:'⏳ pending',
+    points_percentage:'Percentage of points',fully_correct_answers:'Fully correct answers',
     enter_number_ans:'Enter a numeric answer',
     drag_to_order:'Drag to correct order',
     test_done:'Test Complete!',
@@ -433,6 +435,7 @@ const I18N={
     your_ans:'Отв.',
     correct_ans:'Верн.',
     pending_pts:'⏳ pending',
+    points_percentage:'Процент баллов',fully_correct_answers:'Полностью верные ответы',
     enter_number_ans:'Введите числовой ответ',
     drag_to_order:'Перетащите в правильном порядке',
     test_done:'Тест завершён!',
@@ -938,7 +941,7 @@ function loadPersistedData(){
 }
 
 function saveUsers(){_lsSet('edutest_users',USER_DB.filter(u=>CUR_USER&&u.email===CUR_USER.email));}
-function saveResults(){_lsSet('edutest_results',SESSION_RESULTS.filter(r=>CUR_USER&&r.userId===CUR_USER.email));}
+function saveResults(){if(SESSION_RESULTS.some(r=>r._summaryOnly))return;_lsSet('edutest_results',SESSION_RESULTS.filter(r=>CUR_USER&&r.userId===CUR_USER.email));}
 function saveVers(){_lsSet('edutest_vers',USER_VERS);}
 
 // Admin: delete one user's results

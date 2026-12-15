@@ -874,6 +874,7 @@ function renderAdminUsers(){
   }).join('');
 }
 async function doLogout(){
+  window.clearPendingAssessmentInput?.();
   EDUTEST_AUTH_GENERATION++;
   if(timerInt)clearInterval(timerInt);timerInt=null;
   if(EDUTEST_STATE_SYNC_TIMER){clearInterval(EDUTEST_STATE_SYNC_TIMER);EDUTEST_STATE_SYNC_TIMER=null;}
@@ -940,11 +941,7 @@ function updateStudentHomeStats(){
   const fcnt=document.getElementById('sh-freeze-count');
   if(fbadge){fbadge.style.display=freezeN>0?'inline':'none';}
   if(fcnt)fcnt.textContent=freezeN;
-  const rec=document.getElementById('s-home-recent');
-  if(rec){
-    if(!mine.length){rec.innerHTML='<div style="color:var(--gray);font-size:13px;text-align:center;padding:20px">'+t('no_test_taken')+'</div>';}
-    else{rec.innerHTML=mine.slice(0,3).map(r=>`<div style="padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:12px;font-weight:500">${esc(rTitle(r))}</div><div style="font-size:11px;color:var(--gray)">${esc(String(r.date||''))}</div></div><span class="badge ${Number(r.pct)>=90?'b-blue':Number(r.pct)>=70?'b-green':Number(r.pct)>=50?'b-amber':'b-red'}">${performanceBadgeLabel(Number(r.pct))}</span></div>`).join('');}
-  }
+  renderStudentHomeHistory();
 }
 
 // ── Student Tests List ────────────────────────────────────────────────────────
