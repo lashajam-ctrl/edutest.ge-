@@ -9,7 +9,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const assessmentSource=stripTypeScriptTypes(read('lib/assessment.ts').replaceAll('"./assessment-selection"',JSON.stringify(new URL('../lib/assessment-selection.ts',import.meta.url).href)).replaceAll('"./school-policy.mjs"',JSON.stringify(new URL('../lib/school-policy.mjs',import.meta.url).href)).replaceAll('"./short-answer-core.mjs"',JSON.stringify(new URL('../lib/short-answer-core.mjs',import.meta.url).href)));
 const assessment=await import('data:text/javascript,'+encodeURIComponent(assessmentSource));
 function loadPost(path,dependencies){
-  const source=stripTypeScriptTypes(read(path)).replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm,'').replace('export async function POST','async function POST');
+  const source=stripTypeScriptTypes(read(path)).replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm,'').replace(/^export (?=async function (?:GET|POST)\()/gm,'');
   return new Function(...Object.keys(dependencies),source+'\nreturn POST;')(...Object.values(dependencies));
 }
 test('release gate runs real start/submit handlers against isolated SQLite: auth, ownership, grade, safe payload and idempotent persisted results',async()=>{
@@ -66,6 +66,7 @@ test('release gate runs real start/submit handlers against isolated SQLite: auth
 test('login/session release checks retain password verification, HttpOnly cookie and admin second factor boundaries',()=>{
   const login=read('app/api/auth/login/route.ts'),auth=read('lib/auth.ts');
   assert.match(login,/verifyPassword/);assert.match(login,/createSession/);assert.match(auth,/HttpOnly.*SameSite=Lax/);assert.match(auth,/user\.role === "admin"/);assert.match(auth,/!mfaVerified && !mfaSetupRoute/);
-  assert.match(read('public/server-assessments.js'),/Math\.min\(15000,Math\.ceil\(deadlineMs-Date\.now\(\)-clockOffset\)\)/);
+  assert.match(read('public/server-assessments.js'),/clockOffset=fresh\.serverNow-received;deadlineMs=fresh\.deadlineAt/);
+  assert.match(read('public/server-assessments.js'),/Math\.min\(15000,Math\.ceil\(deadlineMs-performance\.now\(\)-clockOffset\)\)/);
   assert.match(read('src/legacy-app/40-authentication.js'),/navigate:!resetToken/);
 });
