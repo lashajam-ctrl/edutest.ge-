@@ -827,7 +827,7 @@ body.auth-restoring .page{display:none!important}
               <option value="1" data-i18n="sem1">I სემ.</option>
               <option value="2" data-i18n="sem2">II სემ.</option>
             </select>
-            <select id="s-filter-testtype" onchange="renderStudentTests()" style="width:auto;padding:6px 10px">
+            <select id="s-filter-testtype" aria-label="ტესტის ტიპი" onchange="renderStudentTests()" style="width:auto;padding:6px 10px">
               <option value="" data-i18n="all_types">ყველა სახეობა</option>
               <option value="practice">სავარჯიშო</option>
               <option value="sum" data-i18n="test_sum">შემაჯამებელი</option>
@@ -2071,6 +2071,7 @@ function performanceBadgeLabel(pct){
 }
 
 function updateI18n(){
+  document.getElementById('s-filter-testtype')?.setAttribute('aria-label',({ka:'ტესტის ტიპი',en:'Test type',ru:'Тип теста'})[LANG]||'ტესტის ტიპი');
   document.querySelectorAll('[data-i18n]').forEach(function(el){
     var k=el.getAttribute('data-i18n');
     var v=t(k);
@@ -5918,7 +5919,8 @@ function renderQ(){
         btnUp.style.cssText='background:none;border:1px solid var(--border);border-radius:4px;padding:2px 6px;cursor:pointer;display:none';
         const btnDn=document.createElement('button');btnDn.textContent='↓';
         btnDn.style.cssText='background:none;border:1px solid var(--border);border-radius:4px;padding:2px 6px;cursor:pointer;display:none';
-        if('ontouchstart' in window){btnUp.style.display='block';btnDn.style.display='block';row.draggable=false;}
+        const coarsePointer=window.matchMedia('(pointer: coarse)').matches;
+        if(coarsePointer||navigator.maxTouchPoints>0||'ontouchstart' in window){btnUp.style.display='block';btnDn.style.display='block';if(coarsePointer||!window.matchMedia('(pointer: fine)').matches)row.draggable=false;}
         btnUp.onclick=()=>{if(i===0)return;const[a]=curOrder.splice(i,1);curOrder.splice(i-1,0,a);qAnswers[q.id]=[...curOrder];renderItems();updateDots();};
         btnDn.onclick=()=>{if(i===curOrder.length-1)return;const[a]=curOrder.splice(i,1);curOrder.splice(i+1,0,a);qAnswers[q.id]=[...curOrder];renderItems();updateDots();};
         const btnWrap=document.createElement('div');btnWrap.style.cssText='display:flex;flex-direction:column;gap:2px';
@@ -5974,7 +5976,7 @@ function renderQ(){
     });
   }  const prevBtn=document.getElementById('q-prev');if(prevBtn){prevBtn.textContent='← '+t('prev');prevBtn.disabled=qIdx===0;}
   const nxt=document.getElementById('q-next');
-  if(qIdx===qs.length-1){nxt.textContent='✉ '+t('submit');nxt.className='btn btn-green';nxt.onclick=()=>{const _answered=Object.keys(qAnswers).filter(id=>{const v=qAnswers[id];return Array.isArray(v)?v.some(x=>String(x||'').trim()):v!==undefined&&v!==''&&v!==null;}).length;
+  if(qIdx===qs.length-1){nxt.textContent='✉ '+t('submit');nxt.className='btn btn-green';nxt.onclick=()=>{const _answered=qs.filter(q=>{const v=qAnswers[q.id];if(q.type==='match')return isMatchComplete(q,v);return Array.isArray(v)?v.some(x=>String(x||'').trim()):v!==undefined&&v!==''&&v!==null;}).length;
         const _total=qs.length;
         const _warn=_answered<_total?'\n⚠️ '+(_total-_answered)+' კითხვა გამოტოვებულია!':'';
         document.getElementById('submit-msg').textContent=t('question')+': '+_answered+'/'+_total+_warn;document.getElementById('submit-modal').classList.remove('hidden');};}
@@ -5989,9 +5991,17 @@ function buildDots(){
   updateDots();
 }
 
+function isMatchComplete(q,a){
+  if(!a||typeof a!=='object'||!Array.isArray(q.leftItems)||!Array.isArray(q.rightOptions)||!q.leftItems.length||Object.keys(a).length!==q.leftItems.length)return false;
+  for(let i=0;i<q.leftItems.length;i++){
+    if(!Object.hasOwn(a,i)||typeof a[i]!=='string'||!a[i].trim()||!q.rightOptions.includes(a[i]))return false;
+  }
+  return true;
+}
+
 function updateDots(){
   const dots=document.querySelectorAll('.dot');
-  dots.forEach((d,i)=>d.style.background=i===qIdx?'var(--grade-accent,var(--blue))':(()=>{const a=qAnswers[curTestQs[i]?.id];if(a===undefined||a===null)return'#d1d5db';if(typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===0)return'#d1d5db';if(Array.isArray(a)&&a.filter(v=>v).length===0)return'#d1d5db';return'var(--mint,#16a34a)';})());
+  dots.forEach((d,i)=>d.style.background=i===qIdx?'var(--grade-accent,var(--blue))':(()=>{const q=curTestQs[i],a=qAnswers[q?.id];if(q?.type==='match')return isMatchComplete(q,a)?'var(--mint,#16a34a)':'#d1d5db';if(a===undefined||a===null)return'#d1d5db';if(typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length===0)return'#d1d5db';if(Array.isArray(a)&&a.filter(v=>v).length===0)return'#d1d5db';return'var(--mint,#16a34a)';})());
 }
 
 function hideSubmitModal(){document.getElementById('submit-modal').classList.add('hidden');}
@@ -6002,6 +6012,23 @@ async function finishTest(){
   try{const data=await invokeAssessment(EDUTEST_ASSESSMENT_CONFIG.submitFunction,{session_id:curAssessmentSessionId,answers:qAnswers,tab_switch_count:_tabSwitchCount});const sr=data.result||{};const pct=Number(sr.pct||0);const badge=pct>=90?'🏆 შესანიშნავი':pct>=70?'✅ კარგი':pct>=50?'📘 ჩაბარებული':'❌ გასაუმჯობესებელი';const bc=pct>=90?'b-blue':pct>=70?'b-green':pct>=50?'b-amber':'b-red';const result={userId:CUR_USER?.email||'',testId:sr.testId||curTest.id,title:sr.title||curTest.title,subject:sr.subject||curTest.subject,grade:sr.grade||curTest.grade,earned:Number(sr.earned||0),totalPts:Number(sr.totalPts||0),correct:Number(sr.correct||0),total:Number(sr.total||curTestQs.length),pct,badge,bc,date:sr.date||new Date().toLocaleDateString('ka-GE'),verified:true,serverSessionId:sr.sessionId||curAssessmentSessionId,reviewed:data.review||[]};SESSION_RESULTS.unshift(result);saveResults();_lastResult=result;curAssessmentSessionId=null;try{if(EDUTEST_CLOUD.user)await syncAdaptiveFromCloud(CUR_USER.email,EDUTEST_CLOUD.user.id);}catch(_){}
     if(CUR_USER){const g=parseInt(CUR_USER.grade)||parseInt(curTest.grade)||1;let xpEarned=calcXP(pct,g);if(_isDailyBonus){xpEarned*=2;markDailyDone(CUR_USER.email);_isDailyBonus=false;}result.xpEarned=xpEarned;saveResults();showXpToast(xpEarned,null);}logAuditEvent('TEST_DONE_VERIFIED',(CUR_USER?CUR_USER.email:'')+' | '+result.testId+' | '+pct+'%');renderResultsPage(result);go('results');
   }catch(e){alert('შეფასება ვერ დასრულდა: '+assessmentErrorMessage(e&&e.message));go('student');}
+}
+
+function resultPracticeRecommendation(result,viewer,catalog,catalogReady){
+  const rules=globalThis.EduTestSchoolRules;
+  if(!catalogReady||!['student','teacher','admin'].includes(viewer?.role)||!Array.isArray(catalog))return null;
+  const testedGrade=rules.schoolGradeNumber(result?.grade), score=result?.pct;
+  if(testedGrade===null||!Number.isFinite(score)||(score>=50&&score<85))return null;
+  const harder=score>=85;
+  const grade=harder?testedGrade+1:testedGrade;
+  if(grade>12||(viewer.role==='student'&&!rules.studentCanStudyGrade(viewer.grade,grade)))return null;
+  const subject=rules.canonicalAssessmentSubject(result.subject,testedGrade);
+  if(!subject)return null;
+  const test=catalog.find(item=>item?.serverBacked===true&&item.published===true&&item.teacherCreated!==true&&
+    Number(item.grade)===grade&&item.id!==result.testId&&
+    rules.canonicalAssessmentSubject(item.subject,grade)===rules.canonicalAssessmentSubject(subject,grade)&&
+    rules.subjectAllowedForGrade(item.subject,grade));
+  return test?{test,grade,harder}:null;
 }
 
 function renderResultsPage(r){
@@ -6035,15 +6062,11 @@ function renderResultsPage(r){
   // Adaptive difficulty suggestion
   const adaptEl=document.getElementById('res-adaptive');
   if(adaptEl){
-    const grade=r.grade||CUR_USER?.grade||1;
-    const subj=r.subject||'';
     let adaptHTML='';
-    if(r.pct>=85){
-      // Suggest harder test (next grade band)
-      const nextGrade=Math.min(12,grade+1);
-      const harderTests=ALL_TESTS.filter(t2=>t2.subject===subj&&t2.grade===nextGrade);
-      if(harderTests.length){
-        const ht=harderTests[0];
+    const pending=assessmentScorePending(r);
+    const recommendation=pending?null:resultPracticeRecommendation(r,CUR_USER,ALL_TESTS,window.EDUTEST_CATALOG_STATE==='ready');
+    if(recommendation?.harder){
+        const {test:ht,grade:nextGrade}=recommendation;
         adaptHTML=`<div style="background:linear-gradient(135deg,#dbeafe,#ede9fe);border-radius:12px;padding:14px;margin-top:12px;display:flex;gap:12px;align-items:center">
           <div style="font-size:28px">🚀</div>
           <div style="flex:1">
@@ -6052,12 +6075,8 @@ function renderResultsPage(r){
           </div>
           <button class="btn btn-primary" style="font-size:12px;padding:6px 12px" onclick="startTestById('${ht.id}')">📚 სცადე</button>
         </div>`;
-      }
-    }else if(r.pct<50){
-      // Suggest same grade different version
-      const sameTests=ALL_TESTS.filter(t2=>t2.subject===subj&&t2.grade===grade&&t2.id!==r.testId);
-      if(sameTests.length){
-        const st=sameTests[0];
+    }else if(recommendation){
+        const {test:st}=recommendation;
         adaptHTML=`<div style="background:linear-gradient(135deg,#fef3c7,#fde68a);border-radius:12px;padding:14px;margin-top:12px;display:flex;gap:12px;align-items:center">
           <div style="font-size:28px">💪</div>
           <div style="flex:1">
@@ -6066,7 +6085,9 @@ function renderResultsPage(r){
           </div>
           <button class="btn btn-amber" style="font-size:12px;padding:6px 12px" onclick="startTestById('${st.id}')">🔄 სცადე</button>
         </div>`;
-      }
+    }else if(!pending&&Number.isFinite(r.pct)&&(r.pct>=85||r.pct<50)){
+      adaptEl.textContent='შემდეგი სავარჯიშო ხელმისაწვდომი ტესტებიდან აირჩიე.';
+      return;
     }
     adaptEl.innerHTML=adaptHTML;
   }

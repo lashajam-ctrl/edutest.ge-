@@ -479,6 +479,7 @@ function performanceBadgeLabel(pct){
 }
 
 function updateI18n(){
+  document.getElementById('s-filter-testtype')?.setAttribute('aria-label',({ka:'ტესტის ტიპი',en:'Test type',ru:'Тип теста'})[LANG]||'ტესტის ტიპი');
   document.querySelectorAll('[data-i18n]').forEach(function(el){
     var k=el.getAttribute('data-i18n');
     var v=t(k);
