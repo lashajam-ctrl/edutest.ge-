@@ -300,6 +300,9 @@ function renderQ(){
     inp.oninput=e=>{const v=parseFloat(e.target.value);qAnswers[q.id]=isNaN(v)?undefined:v;updateDots();};
     wrap.appendChild(hint);wrap.appendChild(inp);opts.appendChild(wrap);
   }else if(q.type==='order'){
+    // Only the reviewed VII/S2 Russian variants. No key or correctness signal on the client.
+    const allowConfirm=q.grade===7 && q.semester===2 && q.subject==='რუსული' &&
+      ['g7r1_16','g7r1_16_x15','g7r2_16','g7r3_16','g7r3_16_x15','g7r4_16','g7r5_16'].includes(q.id);
     let curOrder;
     if(qAnswers[q.id]){
       curOrder=[...qAnswers[q.id]];
@@ -316,7 +319,34 @@ function renderQ(){
     const wrap=document.createElement('div');wrap.style.cssText='display:flex;flex-direction:column;gap:8px';
     const hint=document.createElement('div');hint.style.cssText='font-size:12px;color:var(--gray);padding:8px 12px;background:#f0f9ff;border-radius:var(--r);border:1px solid #bae6fd';
     hint.textContent='🔀 გადააადგილეთ სწორი თანმიმდევრობით';
+    if(allowConfirm){
+      hint.textContent='დაალაგე ფრაზები ისრებით ან გადაადგილებით. თუ რიგი უკვე სწორია, დაადასტურე უცვლელად.';
+      wrap.style.minWidth='0';
+    }
     wrap.appendChild(hint);
+    const selection=allowConfirm?document.createElement('div'):null;
+    let dragSource=null;
+    const recordOrder=()=>{
+      qAnswers[q.id]=[...curOrder];
+      updateDots();
+      if(allowConfirm){
+        selection.textContent='პასუხი მონიშნულია. რიგის შეცვლა შეგიძლია.';
+        // Drag has no click; arrow targets are removed when the list is redrawn.
+        wrap.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+    };
+    const moveItem=(from,to,arrow)=>{
+      if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||from>=curOrder.length||to<0||to>=curOrder.length||from===to)return;
+      const [item]=curOrder.splice(from,1);
+      curOrder.splice(to,0,item);
+      renderItems();
+      recordOrder();
+      if(allowConfirm&&arrow){
+        const controls=wrap.querySelectorAll('[data-idx="'+to+'"] button');
+        const next=arrow==='up'?0:1;
+        (controls[next].disabled?controls[1-next]:controls[next]).focus({preventScroll:true});
+      }
+    };
     const renderItems=()=>{
       while(wrap.children.length>1)wrap.removeChild(wrap.lastChild);
       curOrder.forEach((item,i)=>{
@@ -324,17 +354,21 @@ function renderQ(){
         row.draggable=true;row.dataset.idx=i;
         row.style.cssText='display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r);cursor:grab;user-select:none;transition:opacity .2s';
         row.innerHTML='<span style="color:var(--gray);font-size:18px;cursor:grab">⠿</span><span style="font-weight:700;min-width:22px;color:var(--primary)">'+(i+1)+'.</span><span style="flex:1">'+item+'</span>';
-        row.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',String(i));row.style.opacity='0.4';});
-        row.addEventListener('dragend',()=>{row.style.opacity='1';});
+        if(allowConfirm){
+          row.style.cssText+=';padding:8px;gap:6px;min-width:0;overflow-wrap:anywhere';
+          row.children[2].style.minWidth='0';
+        }
+        row.addEventListener('dragstart',e=>{dragSource=i;e.dataTransfer.setData('text/plain',String(i));row.style.opacity='0.4';});
+        row.addEventListener('dragend',()=>{dragSource=null;row.style.opacity='1';});
         row.addEventListener('dragover',e=>{e.preventDefault();row.style.borderColor='var(--primary)';});
         row.addEventListener('dragleave',()=>{row.style.borderColor='var(--border)';});
         row.addEventListener('drop',e=>{
           e.preventDefault();row.style.borderColor='var(--border)';
           const from=parseInt(e.dataTransfer.getData('text/plain'));
           const to=parseInt(row.dataset.idx);
-          if(from===to)return;
-          const [mv]=curOrder.splice(from,1);curOrder.splice(to,0,mv);
-          qAnswers[q.id]=[...curOrder];renderItems();updateDots();
+          if(allowConfirm&&from!==dragSource)return;
+          dragSource=null;
+          moveItem(from,to);
         });
         // Mobile touch fallback: Up/Down buttons
         const btnUp=document.createElement('button');btnUp.textContent='↑';
@@ -343,8 +377,17 @@ function renderQ(){
         btnDn.style.cssText='background:none;border:1px solid var(--border);border-radius:4px;padding:2px 6px;cursor:pointer;display:none';
         const coarsePointer=window.matchMedia('(pointer: coarse)').matches;
         if(coarsePointer||navigator.maxTouchPoints>0||'ontouchstart' in window){btnUp.style.display='block';btnDn.style.display='block';if(coarsePointer||!window.matchMedia('(pointer: fine)').matches)row.draggable=false;}
-        btnUp.onclick=()=>{if(i===0)return;const[a]=curOrder.splice(i,1);curOrder.splice(i-1,0,a);qAnswers[q.id]=[...curOrder];renderItems();updateDots();};
-        btnDn.onclick=()=>{if(i===curOrder.length-1)return;const[a]=curOrder.splice(i,1);curOrder.splice(i+1,0,a);qAnswers[q.id]=[...curOrder];renderItems();updateDots();};
+        if(allowConfirm){
+          for(const b of [btnUp,btnDn]){
+            b.type='button';
+            b.style.cssText+=';display:block;width:44px;min-height:44px;font-size:18px;color:inherit';
+            b.setAttribute('aria-label',(i+1)+'. '+item+' — '+(b===btnUp?'ზემოთ გადაწევა':'ქვემოთ გადაწევა'));
+          }
+          btnUp.disabled=i===0;
+          btnDn.disabled=i===curOrder.length-1;
+        }
+        btnUp.onclick=()=>moveItem(i,i-1,'up');
+        btnDn.onclick=()=>moveItem(i,i+1,'down');
         const btnWrap=document.createElement('div');btnWrap.style.cssText='display:flex;flex-direction:column;gap:2px';
         btnWrap.appendChild(btnUp);btnWrap.appendChild(btnDn);
         row.appendChild(btnWrap);
@@ -352,6 +395,18 @@ function renderQ(){
       });
     };
     renderItems();opts.appendChild(wrap);
+    if(allowConfirm){
+      const confirmOrder=document.createElement('button');
+      confirmOrder.type='button';
+      confirmOrder.className='btn btn-outline order-confirm';
+      confirmOrder.style.cssText='min-height:44px;white-space:normal;overflow-wrap:anywhere';
+      confirmOrder.textContent='ამ თანმიმდევრობას ვადასტურებ';
+      confirmOrder.onclick=recordOrder;
+      selection.setAttribute('role','status');
+      selection.style.cssText='font-size:14px;line-height:1.45';
+      if(Array.isArray(qAnswers[q.id]))selection.textContent='პასუხი მონიშნულია. რიგის შეცვლა შეგიძლია.';
+      opts.append(confirmOrder,selection);
+    }
   }else if(q.type==='match'){
     // Server sends only left items + shuffled candidate values; correct mapping never reaches client before submit.
     const allRight=[...(q.rightOptions||[])].sort(()=>Math.random()-.5);

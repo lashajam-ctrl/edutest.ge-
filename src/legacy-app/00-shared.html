@@ -402,6 +402,11 @@ body.test-age-theme #q-grade-guide{display:flex;align-items:center;gap:12px;marg
 .grade-guide-copy strong{display:block;font-size:14px}.grade-guide-copy span{display:block;font-size:12px;color:#716778;font-weight:650;margin-top:2px}
 body.test-age-theme #q-text{max-width:660px;margin:0 auto 22px!important;font-size:clamp(18px,2.7vw,24px)!important;line-height:1.62!important;color:#2d2936!important;font-weight:750!important}
 body.test-age-theme #q-opts{display:grid;gap:11px}
+#q-opts:has(.order-confirm) [data-idx] button:disabled{opacity:.32;cursor:default}
+@media(max-width:820px){
+  #q-opts:has(.order-confirm)~#assessment-save-status{margin-left:44px}
+  #q-opts .order-confirm{scroll-margin-bottom:76px}
+}
 body.test-age-theme .qopt{min-height:60px;margin:0!important;padding:14px 17px!important;border:2px solid #e5dcd7;border-radius:18px!important;background:#fffdfa;font-size:clamp(15px,2vw,18px)!important;line-height:1.45;box-shadow:0 5px 14px rgba(70,54,76,.05)}
 body.test-age-theme .qopt:hover{transform:translateY(-2px);border-color:var(--grade-accent);background:color-mix(in srgb,var(--grade-soft) 48%,#fff)}
 body.test-age-theme .qopt.sel{border-color:var(--grade-accent);background:color-mix(in srgb,var(--grade-soft) 72%,#fff);color:var(--grade-ink);box-shadow:0 0 0 4px color-mix(in srgb,var(--grade-accent) 12%,transparent)}
